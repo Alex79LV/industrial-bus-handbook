@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Справочник промышленных шин</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Интерактивный справочник по промышленным интерфейсам и шинам: EtherCAT, Modbus, CAN/CANopen, PROFINET, PROFIBUS DP, MECHATROLINK, Ethernet, UART/RS-485, SPI, I2C, FBUS Ferrocontrol">
+<meta name="description" content="Интерактивный справочник по промышленным интерфейсам и шинам: EtherCAT, Modbus, CAN/CANopen, PROFINET, PROFIBUS DP, MECHATROLINK, Ethernet, UART/RS-485, SPI, I2C, FBUS Ferrocontrol, EtherNet/IP, IO-Link, энкодеры SSI и BiSS-C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -258,6 +258,7 @@ table.bitgrid tr.bus td { color: var(--accent-2); font-weight: 600; }
 /* Схемы PLCopen (EtherCAT → TwinCAT) и терминатора PROFIBUS: viewBox шире колонки, шрифт крупнее */
 #po-svg text { font-size: 18px; } #pb-term text { font-size: 15px; }
 #fbc-svg text, #fbs-svg text, #fbw-svg text { font-size: 15px; }
+#il-svg text { font-size: 20px; } #ss-svg text { font-size: 15px; }
 #mrp-svg .hit { stroke: transparent; stroke-width: 22; cursor: pointer; }
 
 /* Анимации шин (initBusAnims): узлы, провода, бегущие пакеты */
@@ -4480,6 +4481,226 @@ data_put(hi); sel(slot, <span class="n">0</span>);                <span class="c
       </section>
     </article>
 
+    <!-- ================================================================== -->
+    <!--              EtherNet/IP, IO-Link, интерфейсы энкодеров             -->
+    <!-- ================================================================== -->
+    <!-- Источники: ODVA, The CIP Networks Library (Vol. 1 CIP, Vol. 2 EtherNet/IP Adaptation); IEC 61131-9 (IO-Link);
+         описания SSI, BiSS-C (iC-Haus), EnDat 2.2 (Heidenhain), Hiperface / Hiperface DSL (SICK).
+         Tamagawa T-format — закрытая спецификация, здесь только общие сведения из открытых описаний. -->
+    <article class="bus" id="bus-other" data-bus="other" hidden>
+      <header class="bus-head">
+        <span class="eyebrow">ODVA CIP · IEC 61131-9 · датчики положения</span>
+        <h1>EtherNet/IP, IO-Link, энкодеры</h1>
+        <p class="lead">Три интерфейса, которые встречаются рядом с приводами, но не тянут на отдельный раздел. <b>EtherNet/IP</b> — промышленный Ethernet на объектной модели CIP, родной для ПЛК Rockwell. <b>IO-Link</b> — цифровая связь «точка — точка» с одним датчиком по обычному трёхпроводному кабелю 24 В. <b>Интерфейсы энкодеров</b> — SSI, BiSS-C, EnDat и другие, по которым привод читает положение вала.</p>
+        <ul class="facts">
+          <li>EtherNet/IP <b>TCP 44818, UDP 2222</b></li>
+          <li>Цикл I/O <b>RPI, обычно 1–100 мс</b></li>
+          <li>IO-Link <b>до 230,4 кбит/с, до 20 м</b></li>
+          <li>SSI <b>такт до ~2 МГц</b></li>
+          <li>BiSS-C <b>до 10 МГц, CRC6</b></li>
+        </ul>
+      </header>
+
+      <nav class="subnav" id="oth-subnav" aria-label="Подразделы">
+        <a href="#eip-principle">EtherNet/IP</a>
+        <a href="#eip-msg">Запрос CIP</a>
+        <a href="#eip-io">Соединения I/O</a>
+        <a href="#iol">IO-Link</a>
+        <a href="#enc-ssi">SSI</a>
+        <a href="#enc-biss">BiSS-C</a>
+        <a href="#enc-cmp">Сравнение энкодеров</a>
+      </nav>
+
+      <!-- ---------------- EtherNet/IP: принцип ---------------- -->
+      <section class="topic" id="eip-principle">
+        <span class="eyebrow">EtherNet/IP: принцип и объектная модель</span>
+        <h2>CIP поверх обычного TCP/IP</h2>
+        <div class="panel anim" id="an-eip"></div>
+        <p>EtherNet/IP — это протокол <b>CIP</b> (Common Industrial Protocol), уложенный в обычные TCP и UDP. Тот же CIP работает в DeviceNet (поверх CAN) и ControlNet, поэтому модель устройства у них одна. Устройство — набор <b>объектов</b>: у каждого класс, экземпляры и атрибуты. Обращаются к ним по пути «класс → экземпляр → атрибут», как к словарю CANopen по индексу и подындексу.</p>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Обмен</th><th>Транспорт</th><th>Для чего</th></tr></thead>
+          <tbody>
+            <tr><td><b>Явный</b> (explicit)</td><td>TCP 44818, запрос — ответ</td><td>чтение и запись атрибутов, настройка, диагностика, установка соединений</td></tr>
+            <tr><td><b>Неявный</b> (implicit, I/O)</td><td>UDP 2222, циклически, unicast или multicast</td><td>процессные данные: входы и выходы с периодом RPI, без подтверждений</td></tr>
+            <tr><td>Поиск устройств</td><td>UDP 44818, широковещательно</td><td>ListIdentity: кто есть в сети, тип, ревизия, серийный номер</td></tr>
+          </tbody>
+        </table></div>
+        <div class="cols">
+          <div>
+            <h4>Роли</h4>
+            <p class="small"><b>Scanner</b> (сканер, обычно ПЛК) открывает соединения и задаёт им период. <b>Adapter</b> (адаптер: станция ввода-вывода, привод) принимает соединения и отдаёт данные. Состав входов и выходов описан в файле <b>EDS</b> — это аналог ESI в EtherCAT и GSDML в PROFINET.</p>
+          </div>
+          <div>
+            <h4>Частые объекты</h4>
+            <p class="small"><code>0x01</code> Identity (производитель, тип, ревизия, имя), <code>0x02</code> Message Router, <code>0x04</code> Assembly (блоки входов и выходов), <code>0x06</code> Connection Manager (открытие соединений), <code>0xF5</code> TCP/IP, <code>0xF6</code> Ethernet Link. Привод CIP Motion добавляет объекты оси.</p>
+          </div>
+          <div>
+            <h4>Расширения</h4>
+            <p class="small"><b>CIP Sync</b> — синхронизация часов по IEEE 1588 (PTP). <b>CIP Motion</b> — управление приводами по времени. <b>CIP Safety</b> — функциональная безопасность поверх того же канала. <b>DLR</b> (Device Level Ring) — кольцо с переключением за единицы миллисекунд.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- EtherNet/IP: явный запрос ---------------- -->
+      <section class="topic" id="eip-msg">
+        <span class="eyebrow">Явный обмен по байтам</span>
+        <h2>Запрос CIP в кадре TCP</h2>
+        <p>Каждое сообщение начинается с заголовка инкапсуляции 24 байта: команда, длина, номер сессии, статус, 8 байт контекста отправителя и опции. Сначала клиент открывает сессию (RegisterSession, <code>0x0065</code>) и получает её номер. Запрос без соединения идёт командой SendRRData (<code>0x006F</code>): в ней два элемента CPF — пустой адрес и данные, а в данных — запрос к Message Router: код сервиса, длина пути в словах и путь. Все многобайтовые поля — младшим байтом вперёд.</p>
+        <div class="panel">
+          <div class="ctrl">
+            <label for="ep-svc">Сервис
+              <select id="ep-svc"><option value="14" selected>0x0E Get_Attribute_Single</option><option value="1">0x01 Get_Attributes_All</option><option value="16">0x10 Set_Attribute_Single</option></select></label>
+            <label for="ep-cls">Класс <input type="text" id="ep-cls" value="0x01" style="width:5rem" spellcheck="false"></label>
+            <label for="ep-ins">Экземпляр <input type="text" id="ep-ins" value="1" style="width:4.5rem" spellcheck="false"></label>
+            <label for="ep-att">Атрибут <input type="text" id="ep-att" value="7" style="width:4.5rem" spellcheck="false"></label>
+          </div>
+          <div class="ctrl">
+            <label for="ep-ses">Сессия <input type="text" id="ep-ses" value="0x00010002" style="width:7.5rem" spellcheck="false"></label>
+            <label for="ep-data">Данные для Set <input type="text" id="ep-data" class="wide" value="01 00" spellcheck="false"></label>
+          </div>
+          <div class="eyebrow" style="margin-top:.8rem">Запрос (поле данных TCP)</div>
+          <div class="hexdump colored" id="ep-hex"></div>
+          <p class="readout muted" id="ep-hint" style="margin-top:.6rem">наведите на байт</p>
+          <ul class="vlist" id="ep-notes"></ul>
+        </div>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th class="m">Байт пути</th><th>Сегмент</th></tr></thead>
+          <tbody>
+            <tr><td class="m">20 xx / 21 00 xx xx</td><td>класс, 8 или 16 бит</td></tr>
+            <tr><td class="m">24 xx / 25 00 xx xx</td><td>экземпляр, 8 или 16 бит</td></tr>
+            <tr><td class="m">30 xx / 31 00 xx xx</td><td>атрибут, 8 или 16 бит</td></tr>
+            <tr><td class="m">2C xx</td><td>точка соединения (номер Assembly для входов и выходов)</td></tr>
+          </tbody>
+        </table></div>
+        <p class="small">Ответ приходит с тем же сервисом, у которого поднят старший бит (<code>0x8E</code> на <code>0x0E</code>), затем байт резерва, общий статус (0 — успех, <code>0x05</code> — нет такого пути, <code>0x08</code> — сервис не поддерживается, <code>0x14</code> — нет атрибута), размер дополнительного статуса в словах и данные.</p>
+      </section>
+
+      <!-- ---------------- EtherNet/IP: соединения I/O ---------------- -->
+      <section class="topic" id="eip-io">
+        <span class="eyebrow">Неявный обмен</span>
+        <h2>Соединения I/O и RPI</h2>
+        <p>Циклический обмен открывается сервисом Forward_Open (<code>0x54</code>, для больших пакетов Large_Forward_Open <code>0x5B</code>) к Connection Manager. В нём сканер задаёт точки соединения — номера экземпляров Assembly для выходов (O→T, от сканера к адаптеру), входов (T→O) и конфигурации — и <b>RPI</b>, запрашиваемый период. Дальше обе стороны независимо шлют UDP-пакеты с этим периодом. Если пакетов нет дольше RPI × множитель тайм-аута (обычно ×4), соединение считается разорванным и выходы уходят в безопасное состояние.</p>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Тип соединения</th><th>Что делает</th></tr></thead>
+          <tbody>
+            <tr><td>Exclusive Owner</td><td>один сканер владеет выходами адаптера и получает входы</td></tr>
+            <tr><td>Input Only</td><td>только входы, выходами не управляет; таких может быть несколько</td></tr>
+            <tr><td>Listen Only</td><td>только входы, и только пока у адаптера есть владелец</td></tr>
+          </tbody>
+        </table></div>
+        <div class="panel">
+          <h4>Нагрузка на сеть</h4>
+          <div class="ctrl">
+            <label for="el-n">Соединений <input type="number" id="el-n" value="20" min="1" max="1000" style="width:5rem"></label>
+            <label for="el-rpi">RPI, мс <input type="number" id="el-rpi" value="10" min="0.5" max="10000" step="0.5" style="width:5rem"></label>
+            <label for="el-ot">O→T, байт <input type="number" id="el-ot" value="32" min="0" max="1400" style="width:5rem"></label>
+            <label for="el-to">T→O, байт <input type="number" id="el-to" value="32" min="0" max="1400" style="width:5rem"></label>
+          </div>
+          <ul class="vlist" id="el-out" aria-live="polite"></ul>
+        </div>
+        <div class="note">Multicast от адаптеров по умолчанию идёт на все порты коммутатора. В сети с десятком станций это быстро забивает порты, поэтому коммутаторы для EtherNet/IP должны уметь IGMP snooping, или соединения нужно переводить на unicast.</div>
+      </section>
+
+      <!-- ---------------- IO-Link ---------------- -->
+      <section class="topic" id="iol">
+        <span class="eyebrow">IO-Link, IEC 61131-9</span>
+        <h2>Цифровая связь с одним датчиком</h2>
+        <p>IO-Link — не шина, а связь «точка — точка»: у мастера (модуля IO-Link) несколько портов, к каждому — одно устройство по обычному неэкранированному кабелю до 20 м с разъёмом M12. Устройство сначала работает как простой дискретный датчик (режим <b>SIO</b>), а после запроса пробуждения мастера переходит в обмен (режим <b>COM</b>) по той же линии C/Q. Так в датчик можно записать параметры, прочитать диагностику и измеренное значение, а при замене — автоматически вернуть параметры (Data Storage).</p>
+        <div class="panel">
+          <div class="ctrl">
+            <label for="il-cls">Класс порта
+              <select id="il-cls"><option value="A" selected>Port Class A</option><option value="B">Port Class B</option></select></label>
+          </div>
+          <div class="ring-wrap"><svg id="il-svg" viewBox="0 0 560 230" role="img" aria-label="Разъём M12 порта IO-Link"></svg></div>
+          <p class="readout" id="il-out" aria-live="polite"></p>
+        </div>
+        <div class="cols">
+          <div>
+            <h4>Скорости</h4>
+            <div class="tbl-wrap"><table>
+              <thead><tr><th>Режим</th><th class="m">Скорость</th></tr></thead>
+              <tbody>
+                <tr><td>COM1</td><td class="m">4,8 кбит/с</td></tr>
+                <tr><td>COM2</td><td class="m">38,4 кбит/с</td></tr>
+                <tr><td>COM3</td><td class="m">230,4 кбит/с</td></tr>
+              </tbody>
+            </table></div>
+            <p class="small">Скорость выбирает устройство, мастер подстраивается при пробуждении. Байт передаётся как символ UART: старт, 8 бит, чётность (even), стоп.</p>
+          </div>
+          <div>
+            <h4>Что передаётся</h4>
+            <ul class="small">
+              <li><b>Процессные данные</b> — циклически, до 32 байт в каждую сторону.</li>
+              <li><b>Параметры</b> (ISDU) — по запросу, по индексу и подындексу. Например <code>0x0010</code> производитель, <code>0x0012</code> название изделия, <code>0x0015</code> серийный номер, <code>0x0018</code> пользовательская метка.</li>
+              <li><b>События</b> — устройство само сообщает об ошибках и предупреждениях.</li>
+              <li>Описание устройства — файл <b>IODD</b> (XML): параметры, единицы, разбор процессных данных.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="note">Мастер IO-Link сам подключается к верхней шине (EtherCAT, PROFINET, EtherNet/IP, Modbus TCP) и передаёт процессные данные всех портов одним блоком. Поэтому привязка датчика к ПЛК — это строка в описании мастера, а не отдельное устройство на шине.</div>
+      </section>
+
+      <!-- ---------------- SSI ---------------- -->
+      <section class="topic" id="enc-ssi">
+        <span class="eyebrow">Энкодеры: SSI</span>
+        <h2>Синхронный последовательный интерфейс</h2>
+        <p>Самый простой цифровой интерфейс абсолютного энкодера: две дифференциальные пары RS-422, такт от контроллера и данные от энкодера. В покое обе линии в 1. Первый спад такта защёлкивает положение, с каждым следующим фронтом энкодер выдаёт бит, старший первым. После последнего бита энкодер держит данные в 0 время <b>tm</b> (монофлоп, обычно 15–30 мкс), затем отпускает в 1 — только после этого можно начинать новое чтение. CRC в классическом SSI нет, поэтому достоверность проверяют повторным чтением или по скорости изменения.</p>
+        <div class="panel">
+          <div class="ctrl">
+            <label for="ss-bits">Бит <select id="ss-bits"><option>12</option><option selected>13</option><option>24</option><option>25</option></select></label>
+            <label for="ss-val">Положение <input type="number" id="ss-val" value="4321" min="0" style="width:7rem"></label>
+            <label for="ss-code">Код <select id="ss-code"><option value="g" selected>Грея</option><option value="b">двоичный</option></select></label>
+            <label for="ss-f">Такт, кГц <input type="number" id="ss-f" value="500" min="50" max="2000" step="50" style="width:5.5rem"></label>
+            <label for="ss-tm">tm, мкс <input type="number" id="ss-tm" value="20" min="1" max="100" style="width:4.5rem"></label>
+          </div>
+          <div class="ring-wrap"><svg id="ss-svg" viewBox="0 0 900 170" role="img" aria-label="Временная диаграмма чтения SSI"></svg></div>
+          <ul class="vlist" id="ss-out" aria-live="polite"></ul>
+        </div>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Длина кабеля</th><th class="m">до 50 м</th><th class="m">до 100 м</th><th class="m">до 200 м</th><th class="m">до 400 м</th></tr></thead>
+          <tbody><tr><td>Такт, не больше (типичная таблица производителей)</td><td class="m">400 кГц</td><td class="m">300 кГц</td><td class="m">200 кГц</td><td class="m">100 кГц</td></tr></tbody>
+        </table></div>
+        <p class="small">Почему код Грея: соседние значения отличаются одним битом, поэтому если положение меняется в момент защёлкивания, ошибка не больше одного шага. Многооборотный энкодер на 25 бит обычно отдаёт 12 бит оборотов и 13 бит положения внутри оборота.</p>
+      </section>
+
+      <!-- ---------------- BiSS-C ---------------- -->
+      <section class="topic" id="enc-biss">
+        <span class="eyebrow">Энкодеры: BiSS-C</span>
+        <h2>BiSS-C: SSI с проверкой и компенсацией линии</h2>
+        <p>BiSS-C (iC-Haus, открытый протокол) использует те же две пары: такт MA от контроллера и данные SLO от энкодера. Отличия от SSI: энкодер отвечает битом <b>Ack</b> (0, пока считает), затем <b>Start</b> (1) и <b>CDS</b> (бит канала управления), положение, бит ошибки <b>nE</b> и предупреждения <b>nW</b> (активный уровень 0) и <b>CRC6</b>. Контроллер измеряет задержку линии по первому фронту и сдвигает точку выборки, поэтому такт может быть до 10 МГц даже на длинном кабеле. Кадр заканчивается тайм-аутом, после которого энкодер готов к новому чтению.</p>
+        <div class="panel">
+          <div class="ctrl">
+            <label for="bc-bits">Бит положения <input type="number" id="bc-bits" value="18" min="1" max="40" style="width:4.5rem"></label>
+            <label for="bc-val">Положение <input type="text" id="bc-val" value="0x2A5F3" style="width:7rem" spellcheck="false"></label>
+            <label><input type="checkbox" id="bc-e"> ошибка (nE = 0)</label>
+            <label><input type="checkbox" id="bc-w"> предупреждение (nW = 0)</label>
+          </div>
+          <div class="bitstream" id="bc-bitsview" style="margin:.6rem 0;font-family:var(--f-mono);overflow-wrap:anywhere"></div>
+          <ul class="vlist" id="bc-out" aria-live="polite"></ul>
+        </div>
+        <p class="small">CRC6: полином x⁶ + x + 1 (<code>0x43</code>), начальное значение 0, считается по битам положения, nE и nW старшим битом вперёд и передаётся <b>инвертированным</b>. Поэтому кадр из одних нулей (оборван провод данных) не пройдёт проверку.</p>
+      </section>
+
+      <!-- ---------------- Сравнение энкодеров ---------------- -->
+      <section class="topic" id="enc-cmp">
+        <span class="eyebrow">Сравнение</span>
+        <h2>Интерфейсы энкодеров рядом</h2>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Интерфейс</th><th>Линии</th><th>Скорость</th><th>Направление</th><th>Проверка</th><th>Где встречается</th></tr></thead>
+          <tbody>
+            <tr><td><b>SSI</b></td><td>2 пары RS-422: такт, данные</td><td class="m">до ~2 МГц</td><td>только чтение</td><td>нет (иногда бит чётности)</td><td>универсальные абсолютные энкодеры</td></tr>
+            <tr><td><b>BiSS-C</b></td><td>2 пары RS-422: MA, SLO</td><td class="m">до 10 МГц</td><td>чтение, регистры через бит CDS</td><td>CRC6, nE, nW</td><td>приводы многих производителей, открытый протокол</td></tr>
+            <tr><td><b>EnDat 2.2</b></td><td>2 пары: такт, данные (двунаправленные)</td><td class="m">до 16 МГц</td><td>команды режима, чтение и запись памяти</td><td>CRC5, биты ошибок</td><td>Heidenhain; компенсация задержки линии</td></tr>
+            <tr><td><b>Hiperface</b></td><td>sin/cos + RS-485</td><td class="m">аналог + 9600 бит/с</td><td>RS-485 для параметров и абсолютного значения</td><td>контрольная сумма</td><td>SICK; встречается в сервоусилителях, в том числе Lenze i700</td></tr>
+            <tr><td><b>Hiperface DSL</b></td><td>одна пара вместе с питанием</td><td class="m">9,375 Мбит/с</td><td>двунаправленный</td><td>CRC</td><td>SICK; кабель энкодера внутри кабеля двигателя</td></tr>
+            <tr><td><b>Tamagawa</b> (T-format)</td><td>одна пара RS-485, полудуплекс</td><td class="m">2,5 Мбит/с</td><td>запрос — ответ по коду Data ID</td><td>CRC</td><td>японские и китайские сервоприводы; спецификация закрытая</td></tr>
+          </tbody>
+        </table></div>
+        <p>Общая тенденция — от аналоговых sin/cos и простого SSI к цифровым протоколам с CRC, диагностикой и электронной табличкой двигателя в памяти энкодера. Сервоусилитель по ней сам узнаёт параметры двигателя. Платить за это приходится совместимостью: привод понимает только те протоколы, под которые сделан его вход энкодера.</p>
+        <div class="note proj">В Servo положение приводит A6-EC по EtherCAT, энкодер подключён к приводу, а не к мастеру. Знание интерфейсов энкодеров нужно при выборе двигателя к приводу и при разборе аварий энкодера (обрыв, CRC, перегрев).</div>
+      </section>
+    </article>
+
     <!-- Разделы-заготовки остальных шин строятся скриптом из массива STUBS -->
     <div id="stubs"></div>
   </main>
@@ -4504,19 +4725,12 @@ const BUSES = [
   { id: "spi",      name: "SPI", full: true },
   { id: "i2c",      name: "I²C", full: true },
   { id: "fbus",     name: "FBUS Ferrocontrol", full: true },
-  { id: "other",    name: "Другие" }
+  { id: "other",    name: "EtherNet/IP · IO-Link · энкодеры", full: true }
 ];
 
 /* Заготовки разделов. lead — суть в двух фразах, facts — ключевые цифры,
    plan — что войдёт в раздел (по тем же пунктам, что у EtherCAT). */
-const STUBS = {
-  other: {
-    eyebrow: "по мере надобности",
-    lead: "Шины, которые встречаются рядом с приводами и вводом-выводом. Разделы появятся, когда понадобятся в работе.",
-    facts: [["EtherNet/IP", "CIP поверх UDP"], ["IO-Link", "точка — точка, 24 В"], ["SSI / BiSS-C", "энкодеры"]],
-    plan: ["EtherNet/IP и CIP: соединения, RPI, EDS", "IO-Link: COM1–COM3, IODD", "Энкодерные интерфейсы SSI, BiSS-C, EnDat, Tamagawa"]
-  }
-};
+const STUBS = {};   /* заготовок не осталось: все разделы полные */
 
 /* Поля кадра EtherCAT. g — группа (подпись над полями), k — ключ для связи с hex-дампом,
    w — относительная ширина на схеме, c — цвет (переменная CSS), sz — размер. */
@@ -9104,6 +9318,30 @@ function initBusAnims() {
       ]
     });
   }
+
+  /* ---------- EtherNet/IP: явный обмен по TCP, затем циклические пакеты I/O по UDP в обе стороны ---------- */
+  {
+    const Y = 110, sx = 130, ax = [470, 770];
+    const go = (k, lab, col) => ({ pts: [[sx + 70, Y], [ax[k] - 70, Y]], label: lab, color: col || "--p-orange" });
+    const back = (k, lab, col) => ({ pts: [[ax[k] - 70, Y], [sx + 70, Y]], label: lab, color: col || "--p-green" });
+    busAnim("an-eip", {
+      title: "Анимация: сессия, Forward_Open и циклический обмен",
+      draw: a => {
+        a.wire([[sx + 70, Y], [ax[1] - 70, Y]]);
+        a.node("s", sx, Y, 140, 70, "Сканер", "ПЛК");
+        a.node("a0", ax[0], Y, 140, 70, "Адаптер 1", "ввод-вывод");
+        a.node("a1", ax[1], Y, 140, 70, "Адаптер 2", "привод");
+        a.text(300, Y - 50, "коммутатор Ethernet", { "text-anchor": "middle" });
+      },
+      steps: [
+        { packets: [go(0, "TCP 44818", "--p-violet"), back(0, "сессия 0x0102", "--p-violet")], hi: ["a0"], log: "Сканер открывает TCP 44818 и RegisterSession: адаптер выдаёт номер сессии." },
+        { packets: [go(0, "Forward_Open")], hi: ["a0"], log: "Forward_Open к Connection Manager: точки соединения (Assembly выходов, входов, конфигурации) и RPI = 10 мс." },
+        { packets: [back(0, "успех, ID")], hi: ["s"], log: "Адаптер принимает соединение и сообщает свои номера соединения. Дальше TCP для данных не нужен." },
+        { packets: [go(0, "UDP O→T"), go(1, "UDP O→T")], hi: ["a0", "a1"], log: "Каждые 10 мс сканер шлёт выходы по UDP 2222 — без подтверждения, со счётчиком последовательности." },
+        { packets: [back(0, "UDP T→O"), back(1, "UDP T→O")], hi: ["s"], log: "Адаптеры независимо шлют входы с тем же периодом, часто multicast. Если пакетов нет дольше RPI × 4, соединение считается разорванным." }
+      ]
+    });
+  }
   /* ---------- PROFINET: контроллер и устройства со встроенными коммутаторами, кадр каждому ---------- */
   {
     const Y = 110, X = [100, 330, 560, 790];
@@ -10109,6 +10347,181 @@ function initFbAddr() {
   dec();
 }
 
+/* ==========================================================================
+   EtherNet/IP: запрос CIP без соединения (RegisterSession уже сделан, SendRRData), нагрузка от соединений I/O;
+   IO-Link: разъём M12 порта; SSI: диаграмма чтения и код Грея; BiSS-C: кадр и CRC6. Только расчёт на странице.
+   ========================================================================== */
+function initEipReq() {
+  const KEYS = { cmd: ["Команда", "--p-blue", "0x006F SendRRData"], len: ["Длина", "--p-blue", "байт после заголовка 24 байта"],
+    ses: ["Сессия", "--p-violet", "номер из ответа RegisterSession"], st: ["Статус", "--fg-3", "в запросе 0"],
+    ctx: ["Контекст", "--fg-3", "8 байт отправителя, вернутся в ответе"], opt: ["Опции", "--fg-3", "0"],
+    ifh: ["Интерфейс и тайм-аут", "--p-cyan", "handle 0 для CIP, тайм-аут в секундах"], cpf: ["CPF", "--p-orange", "число элементов, пустой адрес, элемент данных 0x00B2 и его длина"],
+    svc: ["Сервис", "--p-green", "код сервиса CIP"], path: ["Путь", "--p-green", "длина в словах и сегменты класса, экземпляра, атрибута"],
+    data: ["Данные", "--p-brown", "значение для Set_Attribute_Single"] };
+  const box = $("#ep-hex"), hint = $("#ep-hint");
+  const le = (v, n) => Array.from({ length: n }, (_, i) => Math.floor(v / 256 ** i) % 256);
+  /* Сегмент пути: 8 бит, если значение ≤ 255, иначе 16 бит с байтом-заполнителем */
+  const seg = (base, v) => v <= 255 ? [base, v] : [base + 1, 0, ...le(v, 2)];
+  function build() {
+    const svc = +$("#ep-svc").value, notes = [];
+    const num = q => { const v = mbNum($(q).value); return v >= 0 && v <= 0xFFFF ? v : NaN; };
+    let cls = num("#ep-cls"), ins = num("#ep-ins"), att = num("#ep-att");
+    if ([cls, ins].some(isNaN) || (svc !== 1 && isNaN(att))) { notes.push(["warn", "Класс, экземпляр и атрибут — числа 0…65535, взяты 1, 1, 7."]); cls = 1; ins = 1; att = 7; }
+    let ses = mbNum($("#ep-ses").value); if (!(ses >= 0 && ses <= 0xFFFFFFFF)) ses = 0x10002;
+    let data = svc === 16 ? pbBytes($("#ep-data").value) : [];
+    if (data === null) { data = []; notes.push(["warn", "Данные: байты в hex через пробел."]); }
+    const path = [...seg(0x20, cls), ...seg(0x24, ins), ...(svc === 1 ? [] : seg(0x30, att))];
+    const mr = [["svc", svc], ["path", path.length / 2], ...path.map(b => ["path", b]), ...data.map(b => ["data", b])];
+    const cpf = [...le(2, 2), ...le(0, 2), ...le(0, 2), ...le(0xB2, 2), ...le(mr.length, 2)];
+    const body = 4 + 2 + cpf.length + mr.length;
+    const T = [...le(0x6F, 2).map(b => ["cmd", b]), ...le(body, 2).map(b => ["len", b]), ...le(ses, 4).map(b => ["ses", b]),
+      ...le(0, 4).map(b => ["st", b]), ...[0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0].map(b => ["ctx", b]), ...le(0, 4).map(b => ["opt", b]),
+      ...le(0, 4).map(b => ["ifh", b]), ...le(10, 2).map(b => ["ifh", b]), ...cpf.map(b => ["cpf", b]), ...mr];
+    box.innerHTML = T.map(([k, v], i) => `<span data-k="${k}" data-i="${i}" style="--c:var(${KEYS[k][1]})">${mbH2(v)}</span>`).join("");
+    const name = { 14: "Get_Attribute_Single", 1: "Get_Attributes_All", 16: "Set_Attribute_Single" }[svc];
+    notes.push(["ok", `${T.length} байт: заголовок 24 + интерфейс и тайм-аут 6 + CPF ${cpf.length} + запрос ${mr.length}. Поле длины = ${body}.`]);
+    notes.push(["ok", `Запрос ${name} (${hex(svc, 2)}) к классу ${hex(cls, 2)}, экземпляру ${ins}${svc === 1 ? "" : ", атрибуту " + att}. Длина пути в словах — ${path.length / 2}, путь: ${path.map(mbH2).join(" ")}.`]);
+    if (cls === 1 && ins === 1 && att === 7 && svc === 14) notes.push(["ok", "Identity, атрибут 7 — название изделия: в ответе SHORT_STRING (байт длины и символы)."]);
+    notes.push(["ok", `Ответ: сервис ${hex(svc | 0x80, 2)}, резерв 00, общий статус (00 — успех), размер доп. статуса и данные.`]);
+    pbList($("#ep-notes"), notes);
+  }
+  box.addEventListener("mouseover", e => {
+    const s = e.target.closest("span[data-k]");
+    if (!s) return;
+    $$("span[data-k]", box).forEach(x => x.classList.toggle("on", x.dataset.k === s.dataset.k));
+    hint.textContent = `Байт ${s.dataset.i}: ${KEYS[s.dataset.k][0]} — ${KEYS[s.dataset.k][2]}`;
+  });
+  ["#ep-svc", "#ep-cls", "#ep-ins", "#ep-att", "#ep-ses", "#ep-data"].forEach(q => { $(q).addEventListener("input", build); $(q).addEventListener("change", build); });
+  build();
+}
+
+function initEipLoad() {
+  function calc() {
+    const n = clamp(Math.trunc(+$("#el-n").value) || 1, 1, 1000), rpi = clamp(+$("#el-rpi").value || 10, 0.5, 10000);
+    const ot = clamp(Math.trunc(+$("#el-ot").value) || 0, 0, 1400), to = clamp(Math.trunc(+$("#el-to").value) || 0, 0, 1400);
+    /* Байт на проводе на пакет: преамбула 8 + Ethernet 14 + FCS 4 + пауза 12 + IP 20 + UDP 8 + CPF (2 + адресный элемент 12
+       + заголовок элемента данных 4) + счётчик последовательности CIP 2; в O→T ещё 4 байта заголовка Run/Idle. */
+    const over = 8 + 14 + 4 + 12 + 20 + 8 + 2 + 12 + 4 + 2;
+    const pps = n * 1000 / rpi;                                  /* пакетов в секунду в одну сторону */
+    const bitsOT = pps * (over + 4 + Math.max(ot, 0)) * 8, bitsTO = pps * (over + Math.max(to, 0)) * 8;
+    const L = [];
+    L.push(["ok", `Пакетов: ${Math.round(pps).toLocaleString("ru-RU")} в секунду от сканера и столько же к нему, всего ${Math.round(2 * pps).toLocaleString("ru-RU")}.`]);
+    L.push(["ok", `Порт сканера: к адаптерам ${(bitsOT / 1e6).toFixed(2).replace(".", ",")} Мбит/с, от адаптеров ${(bitsTO / 1e6).toFixed(2).replace(".", ",")} Мбит/с (полный дуплекс 100 Мбит/с).`]);
+    const share = Math.max(bitsOT, bitsTO) / 1e6;
+    L.push([share > 50 ? "bad" : share > 20 ? "warn" : "ok", share > 50 ? "Больше половины канала 100 Мбит/с: увеличить RPI, разделить сеть или перейти на 1 Гбит/с." :
+      share > 20 ? "Заметная нагрузка: на тот же порт ещё ложатся HMI, программирование и multicast." : "Нагрузка небольшая."]);
+    L.push(["ok", `Ограничение чаще не в канале, а в сканере: он должен обрабатывать ${Math.round(2 * pps).toLocaleString("ru-RU")} пакетов в секунду. У ПЛК это число указано в характеристиках модуля (packets per second).`]);
+    pbList($("#el-out"), L);
+  }
+  ["#el-n", "#el-rpi", "#el-ot", "#el-to"].forEach(q => $(q).addEventListener("input", calc));
+  calc();
+}
+
+function initIolPort() {
+  const svg = $("#il-svg"), out = $("#il-out");
+  const PINS = { A: { 1: ["L+", "+24 В питание устройства", "--bad"], 2: ["I/Q", "дополнительный дискретный вход или выход (необязателен)", "--p-violet"],
+      3: ["L−", "0 В", "--fg-3"], 4: ["C/Q", "линия связи IO-Link, в режиме SIO — дискретный сигнал", "--p-orange"], 5: ["NC", "не подключён", "--fg-3"] },
+    B: { 1: ["L+", "+24 В питание устройства", "--bad"], 2: ["P24", "+24 В дополнительного питания (гальванически отделено)", "--p-blue"],
+      3: ["L−", "0 В", "--fg-3"], 4: ["C/Q", "линия связи IO-Link", "--p-orange"], 5: ["N24", "0 В дополнительного питания", "--p-blue"] } };
+  let cur = 4;
+  function draw() {
+    const c = $("#il-cls").value, P = PINS[c];
+    svg.replaceChildren();
+    const cx = 190, cy = 115;
+    svg.appendChild(svgEl("circle", { cx, cy, r: 92, fill: cssVar("--bg-2"), stroke: cssVar("--line"), "stroke-width": 2 }));
+    svg.appendChild(svgEl("rect", { x: cx - 10, y: cy - 104, width: 20, height: 16, fill: cssVar("--line") }));   /* ключ */
+    const pos = { 1: [cx - 48, cy - 48], 2: [cx + 48, cy - 48], 3: [cx + 48, cy + 48], 4: [cx - 48, cy + 48], 5: [cx, cy] };
+    Object.entries(pos).forEach(([n, [x, y]]) => {
+      const [nm, , col] = P[n], on = +n === cur;
+      const g = svgEl("g", { style: "cursor:pointer" });
+      g.appendChild(svgEl("circle", { cx: x, cy: y, r: 20, fill: cssVar(col), "fill-opacity": on ? 0.85 : 0.35, stroke: cssVar(col), "stroke-width": on ? 3 : 1.5 }));
+      g.appendChild(svgEl("text", { x, y: y + 6, "text-anchor": "middle", class: "lbl-m" }, n));
+      g.addEventListener("click", () => { cur = +n; draw(); });
+      svg.appendChild(g);
+    });
+    let y = 40;
+    Object.entries(P).forEach(([n, [nm, txt, col]]) => {
+      /* Только номер и имя вывода: полное пояснение выводится строкой под схемой */
+      svg.appendChild(svgEl("text", { x: 340, y, class: "lbl", style: `fill:${cssVar(col)}${+n === cur ? ";font-weight:700" : ""}` }, `${n}  ${nm}`));
+      y += 38;
+    });
+    out.textContent = `Вывод ${cur} (${P[cur][0]}): ${P[cur][1]}. ` + (c === "A" ? "Port Class A — устройства с одним питанием, 3–4 провода." :
+      "Port Class B — для устройств с силовой нагрузкой (клапаны, приводы): второе питание на выводах 2 и 5, отключается отдельно.");
+  }
+  $("#il-cls").addEventListener("change", draw);
+  draw();
+}
+
+function initSsi() {
+  const svg = $("#ss-svg"), out = $("#ss-out");
+  function calc() {
+    const n = +$("#ss-bits").value, max = 2 ** n - 1;
+    let v = Math.trunc(+$("#ss-val").value); if (!(v >= 0)) v = 0; v = Math.min(v, max);
+    const gray = $("#ss-code").value === "g", f = clamp(+$("#ss-f").value || 500, 50, 2000), tm = clamp(+$("#ss-tm").value || 20, 1, 100);
+    const code = gray ? v ^ (v >>> 1) : v;                       /* двоичный → Грей: v xor (v >> 1) */
+    const bits = Array.from({ length: n }, (_, k) => (code >>> (n - 1 - k)) & 1);
+    svg.replaceChildren();
+    const X0 = 70, W = Math.min(52, 700 / (n + 4)), A = cssVar("--accent"), D = cssVar("--p-green");
+    svg.appendChild(svgEl("text", { x: 4, y: 52, class: "lbl" }, "такт"));
+    svg.appendChild(svgEl("text", { x: 4, y: 122, class: "lbl" }, "данные"));
+    /* Такт: покой 1, затем n+1 периодов 0/1, затем покой */
+    let dc = `M${X0 - 40},35 L${X0},35 `, dd = `M${X0 - 40},105 L${X0},105 L${X0 + W / 2},105 L${X0 + W / 2},135 `;
+    for (let k = 0; k <= n; k++) { const x = X0 + k * W; dc += `L${x},65 L${x + W / 2},65 L${x + W / 2},35 L${x + W},35 `; }
+    let x = X0 + W / 2 + W;                                       /* первый фронт вверх — выход старшего бита */
+    dd += `L${x},135 `;
+    bits.forEach(b => { const y = b ? 105 : 135; dd += `L${x},${y} L${x + W},${y} `; x += W; });
+    dd += `L${x},135 L${x + 60},135 L${x + 60},105 L${x + 90},105`;
+    dc += `L${X0 + (n + 1) * W + 90},35`;
+    svg.appendChild(svgEl("path", { d: dc, fill: "none", stroke: A, "stroke-width": 2 }));
+    svg.appendChild(svgEl("path", { d: dd, fill: "none", stroke: D, "stroke-width": 2 }));
+    bits.forEach((b, k) => svg.appendChild(svgEl("text", { x: X0 + W / 2 + W * (k + 1) + W / 2, y: 160, "text-anchor": "middle", class: "lbl-m" }, String(b))));
+    svg.appendChild(svgEl("text", { x: x + 4, y: 155, class: "lbl-m" }, "tm"));
+    svg.appendChild(svgEl("text", { x: X0, y: 20, class: "lbl-m" }, "спад: защёлкнуть положение"));
+    const tFrame = (n + 1) * 1000 / f, total = tFrame + tm;
+    const L = [];
+    L.push(["ok", `${n} бит, значение ${v} → ${gray ? "код Грея " : ""}${code.toString(2).padStart(n, "0")} (${hex(code, Math.ceil(n / 4))}).`]);
+    L.push(["ok", `Кадр: ${n + 1} тактов по ${(1000 / f).toFixed(2).replace(".", ",")} мкс = ${tFrame.toFixed(1).replace(".", ",")} мкс, плюс tm ${tm} мкс — следующее чтение не раньше чем через ${total.toFixed(1).replace(".", ",")} мкс (до ${Math.floor(1e6 / total / 1000)} кГц опроса).`]);
+    if (gray) L.push(["ok", "Обратно из Грея: каждый бит = xor всех старших бит кода, включая его самого."]);
+    /* Длина кабеля по типичной таблице производителей: 100 кГц — 400 м, 200 — 200 м, 300 — 100 м, 400 — 50 м */
+    const len = f <= 100 ? "400 м" : f <= 200 ? "200 м" : f <= 300 ? "100 м" : f <= 400 ? "50 м" : null;
+    L.push(len ? ["ok", `При ${f} кГц кабель — до ${len} (типичная таблица производителей).`] :
+      ["warn", `${f} кГц — выше типичной таблицы: кабель короче 50 м и энкодер, рассчитанный на такой такт. На длинном кабеле задержка линии сдвигает биты — это решают BiSS-C и EnDat.`]);
+    pbList(out, L);
+  }
+  ["#ss-bits", "#ss-val", "#ss-code", "#ss-f", "#ss-tm"].forEach(q => { $(q).addEventListener("input", calc); $(q).addEventListener("change", calc); });
+  calc();
+}
+
+/* CRC6 BiSS: полином x^6 + x + 1 (0x43), начальное 0, по битам старшим вперёд, результат инвертирован (6 бит) */
+function bissCrc6(bits) {
+  let r = 0;
+  bits.forEach(b => { const fb = ((r >> 5) & 1) ^ b; r = (r << 1) & 0x3F; if (fb) r ^= 0x03; });
+  return (~r) & 0x3F;
+}
+
+function initBiss() {
+  function calc() {
+    const n = clamp(Math.trunc(+$("#bc-bits").value) || 18, 1, 40);
+    let v = mbNum($("#bc-val").value); if (!(v >= 0)) v = 0;
+    v = v % 2 ** n;
+    const nE = $("#bc-e").checked ? 0 : 1, nW = $("#bc-w").checked ? 0 : 1;
+    const pos = Array.from({ length: n }, (_, k) => Math.floor(v / 2 ** (n - 1 - k)) % 2);
+    const crc = bissCrc6([...pos, nE, nW]);
+    const crcBits = Array.from({ length: 6 }, (_, k) => (crc >> (5 - k)) & 1);
+    const span = (cls, t, title) => `<span title="${esc(title)}" style="padding:0 .15rem;border-radius:4px;background:color-mix(in srgb, var(${cls}) 25%, transparent)">${t}</span>`;
+    $("#bc-bitsview").innerHTML = [span("--fg-3", "0", "Ack: энкодер считает"), span("--p-blue", "1", "Start"), span("--p-violet", "0", "CDS"),
+      span("--p-green", pos.join(""), "положение"), span(nE ? "--p-cyan" : "--bad", nE, "nE"), span(nW ? "--p-cyan" : "--warn", nW, "nW"), span("--p-orange", crcBits.join(""), "CRC6, инвертирован")].join(" ");
+    const L = [["ok", `Положение ${v} (${hex(v, Math.ceil(n / 4))}), ${n} бит, nE = ${nE}, nW = ${nW}.`],
+      ["ok", `CRC6 по ${n + 2} битам: ${crcBits.join("")} (${hex(crc, 2)}), уже инвертирован.`],
+      ["ok", `Кадр после Ack: Start, CDS, ${n} бит положения, nE, nW, 6 бит CRC — ${n + 10} тактов, затем тайм-аут.`]];
+    if (!nE) L.push(["bad", "nE = 0: энкодер сообщает об ошибке (обычно — освещённость диска, перегрев, отказ памяти). Положению верить нельзя."]);
+    if (!nW) L.push(["warn", "nW = 0: предупреждение (скоро отказ, загрязнение, превышение скорости) — данные ещё верны."]);
+    pbList($("#bc-out"), L);
+  }
+  ["#bc-bits", "#bc-val", "#bc-e", "#bc-w"].forEach(q => { $(q).addEventListener("input", calc); $(q).addEventListener("change", calc); });
+  calc();
+}
+
 /* ---------- Запуск всех виджетов. Ошибка одного не ломает остальные ---------- */
 [initNav, initFrame, initTables, initConnectors, initRing, initCycleCalc, initFmmu, initMapDecoder, initCia402, initEsm, initDc, initWatchdog, initCounters, initEcInd, initI7Axis, initI7Diag, initPlcopen, initTcState,
  initMbRegNo, initMbFrame, initMbTables, initMbWords, initMbTiming, initMbLine,
@@ -10121,6 +10534,7 @@ function initFbAddr() {
  initMlCycle, initMlFrame, initMlCmd, initMlPhase, initMlBits, initMlList,
  initI2cPull, initI2cTx, initI2cAddr, initI2cArb, initI2cEe, initI2cRecover,
  initFbConn, initFbSel, initFbWave, initFbAddr,
+ initEipReq, initEipLoad, initIolPort, initSsi, initBiss,
  initBusAnims]
   .forEach(fn => { try { fn(); } catch (e) { console.error(fn.name, e); } });
 </script>
